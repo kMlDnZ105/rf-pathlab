@@ -1,0 +1,1512 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RF-PathLab — LoS, Fresnel &amp; Diffraction Simulator</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #131c2e;
+      --panel-alt: #0f172a;
+      --border: #263449;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+      margin: 0;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+    .font-mono { font-family: "JetBrains Mono", Consolas, monospace; }
+    input[type="range"] {
+      accent-color: #22d3ee;
+      cursor: pointer;
+    }
+    .drop-active {
+      border-color: #22d3ee !important;
+      background: rgba(34, 211, 238, 0.1) !important;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    pre code {
+      font-family: "JetBrains Mono", Consolas, monospace;
+      font-size: 0.78rem;
+      line-height: 1.5;
+    }
+  </style>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+</head>
+<body class="antialiased selection:bg-cyan-500/30">
+  <div class="max-w-[1480px] mx-auto p-3 sm:p-4 flex flex-col gap-3">
+
+    <!-- 1. HEADER -->
+    <header class="bg-[#131c2e] border border-[#263449] rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl">
+      <div>
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white">RF-PathLab</h1>
+          <span class="font-mono text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/40">
+            Copernicus DEM ~90 m / Open-Meteo
+          </span>
+        </div>
+        <p id="ui-subtitle" class="text-xs sm:text-sm text-slate-400 mt-0.5">
+          KML / CSV / PNG Tabanlı LoS, Fresnel &amp; Kırınım Simülatörü
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <!-- Canlı Link Durumu Rozeti -->
+        <div id="status-pill" class="font-mono text-xs sm:text-sm font-bold px-3.5 py-1.5 rounded-full border flex items-center gap-2 bg-emerald-500/15 border-emerald-500/50 text-emerald-400">
+          <span id="status-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
+          <span id="status-text">ÇEKER</span>
+        </div>
+
+        <!-- Dil Seçici (TR | EN) -->
+        <button id="btn-lang" type="button" class="font-mono text-xs font-bold px-3 py-1.5 rounded-lg border border-cyan-500/50 bg-[#0f172a] hover:bg-cyan-500/15 text-cyan-300 transition cursor-pointer" title="Switch Language">
+          TR | EN
+        </button>
+
+        <!-- Sekmeler -->
+        <nav class="flex bg-[#0f172a] border border-[#263449] rounded-lg p-1 gap-1">
+          <button id="tab-sim-btn" type="button" class="px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition bg-cyan-600 text-white shadow cursor-pointer">
+            Simülatör
+          </button>
+          <button id="tab-guide-btn" type="button" class="px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition text-slate-400 hover:text-white cursor-pointer">
+            Nasıl Alınır? (Rehber)
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <!-- SİMÜLATÖR SEKMESİ -->
+    <main id="tab-sim" class="flex flex-col gap-3">
+
+      <!-- 2. DOSYA İÇE AKTARIM + RF PRESETLER -->
+      <section class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+        <!-- Drop Zone -->
+        <div id="drop-zone" class="lg:col-span-5 bg-[#131c2e] border-2 border-dashed border-[#334155] rounded-xl p-3.5 flex flex-col justify-between gap-2.5 transition hover:border-cyan-500/60">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div id="ui-drop-title" class="text-sm font-semibold text-white">KML, CSV veya PNG Sürükle-Bırak</div>
+              <div class="text-xs text-slate-400 mt-1 flex flex-wrap items-center gap-2">
+                <span id="data-source-label" class="font-mono text-cyan-300">Dosya bekleniyor: KML, CSV veya PNG yükle</span>
+                <button id="btn-refresh-dem" hidden style="display:none" type="button" class="bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 text-[10px] font-mono font-semibold px-2 py-0.5 rounded transition cursor-pointer">
+                  Canlı DEM Yenile
+                </button>
+              </div>
+            </div>
+            <label class="shrink-0 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg cursor-pointer transition">
+              <span id="ui-btn-file">Dosya Seç</span>
+              <input id="file-input" type="file" accept=".kml,.csv,.png,.txt" class="hidden" />
+            </label>
+          </div>
+
+          <!-- PNG Kalibrasyon Paneli -->
+          <div id="png-panel" class="hidden bg-[#0f172a] border border-[#263449] rounded-lg p-2.5 flex flex-col gap-2">
+            <div id="ui-png-title" class="text-xs text-cyan-300 font-semibold">PNG Profili Yüklendi — Ölçek Değerlerini Girin:</div>
+            <div class="grid grid-cols-3 gap-2">
+              <div>
+                <label id="ui-png-dist-lbl" class="block text-[10px] text-slate-400 mb-0.5">Toplam km</label>
+                <input id="png-dist" type="number" step="any" class="w-full bg-[#131c2e] border border-slate-600 rounded px-2 py-1 text-xs font-mono text-white" />
+              </div>
+              <div>
+                <label id="ui-png-min-lbl" class="block text-[10px] text-slate-400 mb-0.5">Alt m</label>
+                <input id="png-min" type="number" step="any" class="w-full bg-[#131c2e] border border-slate-600 rounded px-2 py-1 text-xs font-mono text-white" />
+              </div>
+              <div>
+                <label id="ui-png-max-lbl" class="block text-[10px] text-slate-400 mb-0.5">Üst m</label>
+                <input id="png-max" type="number" step="any" class="w-full bg-[#131c2e] border border-slate-600 rounded px-2 py-1 text-xs font-mono text-white" />
+              </div>
+            </div>
+            <canvas id="png-preview" style="max-width:100%;max-height:180px;cursor:crosshair" title="Pembe iz oturmuyorsa araziye tıkla"></canvas>
+            <button id="btn-extract-png" type="button" class="w-full bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold py-1.5 rounded-md transition cursor-pointer">
+              Uygula
+            </button>
+          </div>
+
+          <div id="import-msg" class="text-[11px] font-mono text-slate-400">
+            İpucu: .kml yüklersen Open-Meteo API'den 100 gerçek rakım noktası çekilir (çevrimdışıysa otomatik arazi interpolasyonu yapılır).
+          </div>
+        </div>
+
+        <!-- RF Profile Selector + CSV Export -->
+        <div class="lg:col-span-7 bg-[#131c2e] border border-[#263449] rounded-xl p-3.5 flex flex-col justify-between gap-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span id="ui-rf-title" class="text-sm font-semibold text-white">RF Profili / Frekans Seçimi</span>
+            <button id="btn-export-csv" type="button" class="bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-500/50 text-emerald-300 text-xs font-mono font-bold px-3 py-1.5 rounded-lg transition cursor-pointer">
+              CSV İndir
+            </button>
+          </div>
+          <div id="rf-presets" class="flex flex-wrap gap-1.5">
+            <button type="button" class="rf-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold border transition bg-cyan-500/20 border-cyan-400 text-cyan-200 cursor-pointer" data-freq="433" data-tx="10" data-sens="-136" data-name="433 MHz LoRa SF12">
+              433 MHz LoRa SF12 (+10 / -136 dBm)
+            </button>
+            <button type="button" class="rf-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold border transition bg-[#0f172a] border-[#263449] text-slate-400 hover:text-white cursor-pointer" data-freq="868" data-tx="14" data-sens="-132" data-name="868 MHz Meshtastic">
+              868 MHz Meshtastic (+14 / -132 dBm)
+            </button>
+            <button type="button" class="rf-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold border transition bg-[#0f172a] border-[#263449] text-slate-400 hover:text-white cursor-pointer" data-freq="145" data-tx="37" data-sens="-120" data-name="145 MHz VHF/APRS">
+              145 MHz VHF/APRS (+37 / -120 dBm)
+            </button>
+            <button type="button" class="rf-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold border transition bg-[#0f172a] border-[#263449] text-slate-400 hover:text-white cursor-pointer" data-freq="2400" data-tx="20" data-sens="-95" data-name="2.4 GHz">
+              2.4 GHz (+20 / -95 dBm)
+            </button>
+            <button type="button" class="rf-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold border transition bg-[#0f172a] border-[#263449] text-slate-400 hover:text-white cursor-pointer" data-freq="5800" data-tx="25" data-sens="-90" data-name="5.8 GHz FPV">
+              5.8 GHz FPV (+25 / -90 dBm)
+            </button>
+          </div>
+          <div class="font-mono text-[11px] text-slate-400 flex flex-wrap gap-x-4 gap-y-1">
+            <span><span id="ui-selected-lbl">Seçili</span>: <strong id="lbl-rf-name" class="text-white">433 MHz LoRa SF12</strong></span>
+            <span>TX: <strong id="lbl-rf-tx" class="text-cyan-300">+10 dBm</strong></span>
+            <span><span id="ui-sens-lbl">Hassasiyet</span>: <strong id="lbl-rf-sens" class="text-emerald-300">-136 dBm</strong></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. KONTROL SÜRGÜLERİ -->
+      <section class="bg-[#131c2e] border border-[#263449] rounded-xl p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+        <!-- TX Anten (0 - 50m) -->
+        <div class="bg-[#0f172a] border border-[#223044] rounded-lg p-2.5 flex flex-col gap-1.5">
+          <div class="flex justify-between text-xs">
+            <span id="ui-tx-title" class="font-semibold text-white">TX Anten (AGL)</span>
+            <span id="v-htx" class="font-mono font-bold text-cyan-300">+4.5 m</span>
+          </div>
+          <div class="flex flex-wrap gap-1">
+            <button type="button" class="p-tx flex-1 text-[10.5px] font-mono py-1 rounded border border-[#263449] bg-[#162033] text-slate-400 hover:text-white cursor-pointer" data-val="0">0m</button>
+            <button type="button" class="p-tx flex-1 text-[10.5px] font-mono py-1 rounded border border-cyan-400 bg-cyan-500/20 text-cyan-200 cursor-pointer" data-val="4.5">4.5m</button>
+            <button type="button" class="p-tx flex-1 text-[10.5px] font-mono py-1 rounded border border-[#263449] bg-[#162033] text-slate-400 hover:text-white cursor-pointer" data-val="18">18m</button>
+            <button type="button" class="p-tx flex-1 text-[10.5px] font-mono py-1 rounded border border-[#263449] bg-[#162033] text-slate-400 hover:text-white cursor-pointer" data-val="35">35m</button>
+          </div>
+          <input id="sl-htx" type="range" min="0" max="50" step="0.5" value="4.5" class="w-full" />
+        </div>
+
+        <!-- RX Anten (0 - 50m) -->
+        <div class="bg-[#0f172a] border border-[#223044] rounded-lg p-2.5 flex flex-col gap-1.5">
+          <div class="flex justify-between text-xs">
+            <span id="ui-rx-title" class="font-semibold text-white">RX Anten (AGL)</span>
+            <span id="v-hrx" class="font-mono font-bold text-cyan-300">+16.0 m</span>
+          </div>
+          <div class="flex flex-wrap gap-1">
+            <button type="button" class="p-rx flex-1 text-[10.5px] font-mono py-1 rounded border border-[#263449] bg-[#162033] text-slate-400 hover:text-white cursor-pointer" data-val="5">5m</button>
+            <button type="button" class="p-rx flex-1 text-[10.5px] font-mono py-1 rounded border border-cyan-400 bg-cyan-500/20 text-cyan-200 cursor-pointer" data-val="16">16m</button>
+            <button type="button" class="p-rx flex-1 text-[10.5px] font-mono py-1 rounded border border-[#263449] bg-[#162033] text-slate-400 hover:text-white cursor-pointer" data-val="20">20m</button>
+            <button type="button" class="p-rx flex-1 text-[10.5px] font-mono py-1 rounded border border-[#263449] bg-[#162033] text-slate-400 hover:text-white cursor-pointer" data-val="35">35m</button>
+          </div>
+          <input id="sl-hrx" type="range" min="0" max="50" step="0.5" value="16" class="w-full" />
+        </div>
+
+        <!-- Bina / Clutter (0 - 100m) -->
+        <div class="bg-[#0f172a] border border-[#223044] rounded-lg p-2.5 flex flex-col gap-1.5">
+          <div class="flex justify-between text-xs">
+            <span id="ui-clutter-title" class="font-semibold text-white">Bina / Clutter</span>
+            <span id="v-clutter" class="font-mono font-bold text-cyan-300">0 m</span>
+          </div>
+          <div class="flex flex-wrap gap-1">
+            <button type="button" class="p-cl flex-1 text-[10.5px] font-mono py-1 rounded border border-[#263449] bg-[#162033] text-slate-400 hover:text-white cursor-pointer" data-val="0">0m</button>
+            <button type="button" class="p-cl flex-1 text-[10.5px] font-mono py-1 rounded border border-cyan-400 bg-cyan-500/20 text-cyan-200 cursor-pointer" data-val="15">15m</button>
+            <button type="button" class="p-cl flex-1 text-[10.5px] font-mono py-1 rounded border border-[#263449] bg-[#162033] text-slate-400 hover:text-white cursor-pointer" data-val="30">30m</button>
+            <button type="button" class="p-cl flex-1 text-[10.5px] font-mono py-1 rounded border border-[#263449] bg-[#162033] text-slate-400 hover:text-white cursor-pointer" data-val="60">60m</button>
+          </div>
+          <input id="sl-clutter" type="range" min="0" max="100" step="1" value="0" class="w-full" />
+        </div>
+
+        <!-- Anten Kazancı (6 Tip) -->
+        <div class="bg-[#0f172a] border border-[#223044] rounded-lg p-2.5 flex flex-col justify-between gap-1.5">
+          <div class="flex justify-between text-xs">
+            <span id="ui-ant-title" class="font-semibold text-white">Anten Kazancı</span>
+            <span id="v-ant" class="font-mono font-bold text-emerald-400">+0 dBi</span>
+          </div>
+          <div class="grid grid-cols-3 gap-1">
+            <button type="button" class="p-ant text-[9.5px] font-mono py-1 px-1 rounded border border-cyan-400 bg-cyan-500/20 text-cyan-200 truncate cursor-pointer" data-gain="0" data-key="ant0">Yay 0</button>
+            <button type="button" class="p-ant text-[9.5px] font-mono py-1 px-1 rounded border border-[#263449] bg-[#162033] text-slate-400 hover:text-white truncate cursor-pointer" data-gain="3" data-key="ant1">1/4λ +3</button>
+            <button type="button" class="p-ant text-[9.5px] font-mono py-1 px-1 rounded border border-[#263449] bg-[#162033] text-slate-400 hover:text-white truncate cursor-pointer" data-gain="5.8" data-key="ant2">Omni +5.8</button>
+            <button type="button" class="p-ant text-[9.5px] font-mono py-1 px-1 rounded border border-[#263449] bg-[#162033] text-slate-400 hover:text-white truncate cursor-pointer" data-gain="7" data-key="ant3">3e Yagi +7</button>
+            <button type="button" class="p-ant text-[9.5px] font-mono py-1 px-1 rounded border border-[#263449] bg-[#162033] text-slate-400 hover:text-white truncate cursor-pointer" data-gain="10" data-key="ant4">5e Yagi +10</button>
+            <button type="button" class="p-ant text-[9.5px] font-mono py-1 px-1 rounded border border-[#263449] bg-[#162033] text-slate-400 hover:text-white truncate cursor-pointer" data-gain="14" data-key="ant5">Patch +14</button>
+          </div>
+          <div id="v-ant-name" class="text-[10px] font-mono text-slate-400 truncate">Seçili: Yay / Helical (0 dBi)</div>
+        </div>
+
+        <!-- Şehir Gürültüsü (0 - 30 dB) -->
+        <div class="bg-[#0f172a] border border-[#223044] rounded-lg p-2.5 flex flex-col gap-1.5">
+          <div class="flex justify-between text-xs">
+            <span id="ui-urban-title" class="font-semibold text-white">Ek Şehir / Gürültü</span>
+            <span id="v-urban" class="font-mono font-bold text-amber-400">0.0 dB</span>
+          </div>
+          <div class="grid grid-cols-2 gap-1">
+            <button type="button" class="p-urb text-[10px] font-mono py-1 rounded border border-[#263449] bg-[#162033] text-slate-400 hover:text-white cursor-pointer" data-val="2" data-city="rural">Kırsal/Köy (2)</button>
+            <button type="button" class="p-urb text-[10px] font-mono py-1 rounded border border-[#263449] bg-[#162033] text-slate-400 hover:text-white cursor-pointer" data-val="10" data-city="izmir">İzmir (10)</button>
+            <button type="button" class="p-urb text-[10px] font-mono py-1 rounded border border-cyan-400 bg-cyan-500/20 text-cyan-200 cursor-pointer" data-val="12" data-city="ankara">Ankara (12)</button>
+            <button type="button" class="p-urb text-[10px] font-mono py-1 rounded border border-[#263449] bg-[#162033] text-slate-400 hover:text-white cursor-pointer" data-val="16" data-city="istanbul">İstanbul (16)</button>
+          </div>
+          <input id="sl-urban" type="range" min="0" max="30" step="0.5" value="0" class="w-full" />
+        </div>
+      </section>
+
+      <!-- 4. ANA CANVAS & OYNATMA ÇUBUĞU -->
+      <section class="bg-[#131c2e] border border-[#263449] rounded-xl p-3 flex flex-col gap-2.5">
+        <div id="canvas-wrap" class="relative w-full h-[360px] sm:h-[430px] bg-[#070b14] border border-[#263449] rounded-lg overflow-hidden cursor-crosshair">
+          <canvas id="rf-canvas"></canvas>
+          <div id="hover-tip" class="hidden absolute pointer-events-none bg-[#0b1120]/95 border border-cyan-500/70 rounded-lg px-3 py-2 font-mono text-[11px] text-white shadow-2xl z-10 min-w-[215px]"></div>
+        </div>
+
+        <div class="bg-[#0f172a] border border-[#223044] rounded-lg px-3 py-2 flex flex-wrap items-center gap-3">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button id="btn-play" type="button" class="bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-mono font-bold px-3 py-1.5 rounded-md transition cursor-pointer">Duraklat</button>
+            <button id="btn-reset" type="button" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-xs font-mono font-semibold px-2.5 py-1.5 rounded-md transition cursor-pointer">Sıfırla</button>
+            <button type="button" class="sp-btn text-xs font-mono px-2 py-1.5 rounded border border-[#263449] bg-[#162033] text-slate-400 cursor-pointer" data-sp="0.25">0.25x</button>
+            <button type="button" class="sp-btn text-xs font-mono px-2 py-1.5 rounded border border-[#263449] bg-[#162033] text-slate-400 cursor-pointer" data-sp="0.5">0.5x</button>
+            <button type="button" class="sp-btn text-xs font-mono px-2 py-1.5 rounded border border-cyan-400 bg-cyan-500/20 text-cyan-200 cursor-pointer" data-sp="1">1x</button>
+            <button type="button" class="sp-btn text-xs font-mono px-2 py-1.5 rounded border border-[#263449] bg-[#162033] text-slate-400 cursor-pointer" data-sp="2">2x</button>
+          </div>
+          <div class="flex-1 min-w-[200px] flex items-center gap-3">
+            <input id="sl-scrub" type="range" min="0" max="1000" value="0" class="w-full" />
+            <span id="lbl-scrub" class="font-mono text-xs text-cyan-300 whitespace-nowrap min-w-[132px] text-right">0.00 µs | 0.00 km</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. METRİK PANELİ -->
+      <section class="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+        <div class="bg-[#131c2e] border border-[#263449] rounded-xl p-3">
+          <div id="lbl-m-fspl" class="font-mono text-[10px] uppercase tracking-wider text-slate-400">FSPL (Serbest Uzay)</div>
+          <div id="m-fspl" class="font-mono text-lg font-bold text-white mt-0.5">--</div>
+        </div>
+        <div class="bg-[#131c2e] border border-[#263449] rounded-xl p-3">
+          <div id="lbl-m-bull" class="font-mono text-[10px] uppercase tracking-wider text-slate-400">Bullington Kırınım</div>
+          <div id="m-bull" class="font-mono text-lg font-bold text-amber-300 mt-0.5">--</div>
+        </div>
+        <div class="bg-[#131c2e] border border-[#263449] rounded-xl p-3">
+          <div id="lbl-m-ep" class="font-mono text-[10px] uppercase tracking-wider text-slate-400">Epstein-Peterson (Çok Sırt)</div>
+          <div id="m-ep" class="font-mono text-lg font-bold text-orange-400 mt-0.5">--</div>
+        </div>
+        <div class="bg-[#131c2e] border border-[#263449] rounded-xl p-3">
+          <div id="lbl-m-total" class="font-mono text-[10px] uppercase tracking-wider text-slate-400">Toplam Yol Kaybı</div>
+          <div id="m-total" class="font-mono text-lg font-bold text-rose-400 mt-0.5">--</div>
+        </div>
+        <div class="bg-[#131c2e] border border-[#263449] rounded-xl p-3">
+          <div id="lbl-m-rssi" class="font-mono text-[10px] uppercase tracking-wider text-slate-400">Tahmini RSSI</div>
+          <div id="m-rssi" class="font-mono text-lg font-bold text-emerald-400 mt-0.5">--</div>
+        </div>
+        <div class="bg-[#131c2e] border border-[#263449] rounded-xl p-3">
+          <div id="lbl-m-margin" class="font-mono text-[10px] uppercase tracking-wider text-slate-400">Link Marjı</div>
+          <div id="m-margin" class="font-mono text-lg font-bold text-emerald-400 mt-0.5">--</div>
+        </div>
+        <div class="bg-[#131c2e] border border-[#263449] rounded-xl p-3">
+          <div id="lbl-m-slope" class="font-mono text-[10px] uppercase tracking-wider text-slate-400">LoS Eğim Açısı</div>
+          <div id="m-slope" class="font-mono text-lg font-bold text-cyan-300 mt-0.5">--</div>
+        </div>
+        <div class="bg-[#131c2e] border border-[#263449] rounded-xl p-3">
+          <div id="lbl-m-tof" class="font-mono text-[10px] uppercase tracking-wider text-slate-400">Uçuş Süresi (TX → RX)</div>
+          <div id="m-tof" class="font-mono text-lg font-bold text-blue-300 mt-0.5">--</div>
+        </div>
+      </section>
+    </main>
+
+    <!-- NASIL ALINIR? (REHBER) SEKMESİ (Sadece 3 Kart) -->
+    <section id="tab-guide" class="hidden flex-col gap-3">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <!-- 1. Google Earth Pro -->
+        <div class="bg-[#131c2e] border border-[#263449] rounded-xl p-4">
+          <h2 id="ui-g1-title" class="text-base font-bold text-cyan-300 mb-2">1. Google Earth Pro'dan .kml Alma (En Temizi)</h2>
+          <ol id="ui-g1-list" class="list-decimal list-inside text-sm text-slate-300 space-y-1.5"></ol>
+        </div>
+
+        <!-- 2. HeyWhatsThat PNG -->
+        <div class="bg-[#131c2e] border border-[#263449] rounded-xl p-4">
+          <h2 id="ui-g2-title" class="text-base font-bold text-amber-300 mb-2">2. HeyWhatsThat'ten .png Alma (Yedek Yöntem)</h2>
+          <ol id="ui-g2-list" class="list-decimal list-inside text-sm text-slate-300 space-y-1.5"></ol>
+        </div>
+
+        <!-- 3. Python CSV -->
+        <div class="md:col-span-2 bg-[#131c2e] border border-[#263449] rounded-xl p-4">
+          <h2 id="ui-g3-title" class="text-base font-bold text-emerald-300 mb-2">3. Python Scripti ile .csv Alma (Offline)</h2>
+          <p id="ui-g3-desc" class="text-xs text-slate-400 mb-2"></p>
+          <pre class="bg-[#0f172a] border border-[#263449] rounded-lg p-3 overflow-x-auto text-emerald-200"><code>import urllib.request, json, math
+
+lat1, lon1 = 0.0, 0.0  # TX: kendi enlem, boylam
+lat2, lon2 = 0.0, 0.0  # RX: kendi enlem, boylam
+N = 100
+lats = [lat1 + (lat2 - lat1) * i / (N - 1) for i in range(N)]
+lons = [lon1 + (lon2 - lon1) * i / (N - 1) for i in range(N)]
+url = f"https://api.open-meteo.com/v1/elevation?latitude={','.join(f'{x:.5f}' for x in lats)}&longitude={','.join(f'{x:.5f}' for x in lons)}"
+elevs = json.loads(urllib.request.urlopen(url, timeout=15).read().decode())["elevation"]
+R = 6371.0
+p1, p2 = math.radians(lat1), math.radians(lat2)
+a = math.sin((p2-p1)/2)**2 + math.cos(p1)*math.cos(p2)*math.sin(math.radians(lon2-lon1)/2)**2
+dkm = 2 * R * math.atan2(math.sqrt(a), math.sqrt(1-a))
+with open("hat_profili.csv", "w") as f:
+    f.write("km,elev_m\n")
+    for i, e in enumerate(elevs):
+        f.write(f"{dkm*i/(N-1):.3f},{e:.1f}\n")
+print("Saved: hat_profili.csv")</code></pre>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      // =========================================================================
+      // 1. DİL SÖZLÜĞÜ (TR / EN)
+      // =========================================================================
+      const I18N = {
+        tr: {
+          subtitle: "KML / CSV / PNG Tabanlı LoS, Fresnel & Kırınım Simülatörü",
+          tabSim: "Simülatör",
+          tabGuide: "Nasıl Alınır? (Rehber)",
+          dropTitle: "KML, CSV veya PNG Sürükle-Bırak",
+          btnRefreshDem: "Canlı DEM Yenile",
+          btnFile: "Dosya Seç",
+          pngTitle: "PNG Profili Yüklendi — Ölçek Değerlerini Girin:",
+          pngDist: "Toplam km",
+          pngMin: "En alçak m",
+          pngMax: "En yüksek m",
+          btnExtractPng: "Uygula",
+          defaultMsg: "İpucu: .kml yüklersen Open-Meteo API'den 100 gerçek rakım noktası çekilir (çevrimdışıysa otomatik arazi interpolasyonu yapılır).",
+          rfTitle: "RF Profili / Frekans Seçimi",
+          btnCsv: "CSV İndir",
+          selected: "Seçili",
+          sens: "Hassasiyet",
+          txTitle: "TX Anten (AGL)",
+          rxTitle: "RX Anten (AGL)",
+          clutterTitle: "Bina / Clutter",
+          antTitle: "Anten Kazancı",
+          urbanTitle: "Ek Şehir / Gürültü",
+          play: "Oynat",
+          pause: "Duraklat",
+          reset: "Sıfırla",
+          mFspl: "FSPL (Serbest Uzay)",
+          mBull: "Bullington Kırınım",
+          mEp: "Epstein-Peterson (Çok Sırt)",
+          mTotal: "Toplam Yol Kaybı",
+          mRssi: "Tahmini RSSI",
+          mMargin: "Link Marjı",
+          mSlope: "LoS Eğim Açısı",
+          mTof: "Uçuş Süresi (TX → RX)",
+          statusOk: "ÇEKER",
+          statusEdge: "SINIRDA",
+          statusFail: "KESİLİR",
+          hudClear: "● AÇIK HAVA YAYILIMI",
+          hudHit: "● ENGEL / KIRINIM",
+          hudDist: "Mesafe",
+          hudGround: "Zemin",
+          hudEff: "Etkin",
+          hudClr: "Açıklık",
+          tipDist: "Mesafe",
+          tipDelay: "Gecikme",
+          tipGround: "Arazi",
+          tipEff: "Etkin (Bina+Eğr.)",
+          tipLos: "LoS",
+          tipClr: "Fresnel Açıklık",
+          readyDemo: "Dosya bekleniyor: KML, CSV veya PNG yükle",
+          ants: {
+            ant0: { short: "Yay 0", full: "Yay / Helical" },
+            ant1: { short: "1/4λ +3", full: "1/4λ GP" },
+            ant2: { short: "Omni +5.8", full: "Fiberglass Omni" },
+            ant3: { short: "3e Yagi +7", full: "3 el. Yagi" },
+            ant4: { short: "5e Yagi +10", full: "5 el. Yagi" },
+            ant5: { short: "Patch +14", full: "Parabolik / Patch" }
+          },
+          cities: {
+            rural: "Kırsal/Köy (2)",
+            izmir: "İzmir (10)",
+            ankara: "Ankara (12)",
+            istanbul: "İstanbul (16)"
+          },
+          g1Title: "1. Google Earth Pro'dan .kml Alma (En Temizi)",
+          g1Items: [
+            "Google Earth Pro'yu aç, üst menüdeki <strong>Cetvel</strong> ikonuna tıkla.",
+            "Önce kendi yerini (<strong>TX</strong>), sonra karşıdaki yeri (<strong>RX</strong>) işaretle.",
+            "<strong>Kaydet</strong> butonuna basıp çizgiye bir isim ver ve Tamam'a tıkla.",
+            "Sol panelde oluşan çizgiye <strong>sağ tıkla → Yeri Farklı Kaydet</strong>.",
+            "Dosya formatı olarak alttan <strong>.kmz değil, .kml</strong> seç ve kaydet.",
+            "Bu .kml dosyasını Simülatör sekmesine sürükle. Uygulama <strong>Open-Meteo API</strong> üzerinden 100 gerçek rakım noktasını otomatik çeker."
+          ],
+          g2Title: "2. HeyWhatsThat'ten .png Alma (Yedek Yöntem)",
+          g2Items: [
+            "<strong>heywhatsthat.com/profiler.html</strong> adresine gir.",
+            "Haritada TX ve RX olmak üzere iki noktaya tıkla; altta siyah-gri arazi profili grafiği çıkar.",
+            "Grafiğin üstüne <strong>sağ tıkla → Resmi Farklı Kaydet (.png)</strong>.",
+            ".png dosyasını Simülatör sekmesindeki sürükle-bırak kutusuna bırak.",
+            "<strong>Toplam km</strong> ve en alçak/en yüksek arazi değerleri otomatik okunur. Yanlışsa düzeltip <strong>Uygula</strong> butonuna bas."
+          ],
+          g3Title: "3. Python Scripti ile .csv Alma (Offline)",
+          g3Desc: "Ekstra kütüphane gerekmez. Koordinatları değiştirip çalıştır, oluşan <code class=\"text-emerald-300\">hat_profili.csv</code> dosyasını sürükle:"
+        },
+        en: {
+          subtitle: "KML / CSV / PNG Based LoS, Fresnel & Diffraction Simulator",
+          tabSim: "Simulator",
+          tabGuide: "How to Get Data? (Guide)",
+          dropTitle: "Drag & Drop KML, CSV or PNG",
+          btnRefreshDem: "Refresh Live DEM",
+          btnFile: "Choose File",
+          pngTitle: "PNG Profile Loaded — Enter Axis Scale:",
+          pngDist: "Total km",
+          pngMin: "Min m",
+          pngMax: "Max m",
+          btnExtractPng: "Apply",
+          defaultMsg: "Tip: Dropping a .kml fetches 100 real elevation points from Open-Meteo API (falls back to linear interpolation offline).",
+          rfTitle: "RF Profile / Frequency Preset",
+          btnCsv: "Export CSV",
+          selected: "Selected",
+          sens: "Sensitivity",
+          txTitle: "TX Antenna (AGL)",
+          rxTitle: "RX Antenna (AGL)",
+          clutterTitle: "Building / Clutter",
+          antTitle: "Antenna Gain",
+          urbanTitle: "City Noise Floor",
+          play: "Play",
+          pause: "Pause",
+          reset: "Reset",
+          mFspl: "FSPL (Free Space)",
+          mBull: "Bullington Diffraction",
+          mEp: "Epstein-Peterson (Multi-Edge)",
+          mTotal: "Total Path Loss",
+          mRssi: "Estimated RSSI",
+          mMargin: "Link Margin",
+          mSlope: "LoS Elevation Angle",
+          mTof: "Flight Time (TX → RX)",
+          statusOk: "LINK OK",
+          statusEdge: "MARGINAL",
+          statusFail: "BLOCKED",
+          hudClear: "● CLEAR AIR PROPAGATION",
+          hudHit: "● OBSTRUCTION / DIFFRACTION",
+          hudDist: "Dist",
+          hudGround: "Ground",
+          hudEff: "Eff",
+          hudClr: "Clearance",
+          tipDist: "Distance",
+          tipDelay: "Flight Time",
+          tipGround: "Ground Elev",
+          tipEff: "Effective (Clutter+Curv.)",
+          tipLos: "LoS Height",
+          tipClr: "Fresnel Clearance",
+          readyDemo: "Waiting for a file: load KML, CSV or PNG",
+          ants: {
+            ant0: { short: "Helical 0", full: "Helical / Spring" },
+            ant1: { short: "1/4λ +3", full: "1/4λ Ground-Plane" },
+            ant2: { short: "Omni +5.8", full: "Fiberglass Omni" },
+            ant3: { short: "3e Yagi +7", full: "3 el. Yagi" },
+            ant4: { short: "5e Yagi +10", full: "5 el. Yagi" },
+            ant5: { short: "Patch +14", full: "Parabolic / Patch" }
+          },
+          cities: {
+            rural: "Rural/Village (2)",
+            izmir: "İzmir (10)",
+            ankara: "Ankara (12)",
+            istanbul: "İstanbul (16)"
+          },
+          g1Title: "1. Export .kml from Google Earth Pro (Recommended)",
+          g1Items: [
+            "Open Google Earth Pro and click the <strong>Ruler</strong> icon in the top toolbar.",
+            "Click your transmitter site (<strong>TX</strong>), then click the receiver site (<strong>RX</strong>).",
+            "Click <strong>Save</strong>, give the path a name, and press OK.",
+            "In the left Places panel, <strong>right-click the path → Save Place As</strong>.",
+            "Choose <strong>.kml</strong> (not .kmz) as the file format and save.",
+            "Drag and drop that .kml into the Simulator tab. The app automatically fetches 100 real elevation points via the <strong>Open-Meteo API</strong>."
+          ],
+          g2Title: "2. Export .png from HeyWhatsThat (Backup Method)",
+          g2Items: [
+            "Go to <strong>heywhatsthat.com/profiler.html</strong>.",
+            "Click TX and RX on the map; a black-and-gray terrain profile image appears below.",
+            "<strong>Right-click the graph → Save Image As (.png)</strong>.",
+            "Drop the .png file into the Simulator drop zone.",
+            "Enter the graph's <strong>Total km</strong>, <strong>Min m</strong>, and <strong>Max m</strong> values, then click <strong>Extract PNG Profile</strong>."
+          ],
+          g3Title: "3. Fetch .csv with Python Script (Offline)",
+          g3Desc: "No extra libraries required. Change the coordinates, run it, and drop the generated <code class=\"text-emerald-300\">hat_profili.csv</code> file:"
+        }
+      };
+
+      // =========================================================================
+      // 2. SABİTLER
+      // =========================================================================
+      const C_MPS = 299792458.0;
+      const R_EFF = 6371000.0 * (4.0 / 3.0);
+
+      const state = {
+        lang: "tr",
+        profile: null,
+        sourceText: null,
+        txLabel: "TX",
+        rxLabel: "RX",
+        freqMhz: 433.0,
+        txDbm: 10.0,
+        rxSensDbm: -136.0,
+        rfName: "433 MHz LoRa SF12",
+        hTx: 4.5,
+        hRx: 16.0,
+        clutter: 0.0,
+        antGain: 0.0,
+        antKey: "ant0",
+        urbanLoss: 0.0,
+        playing: true,
+        speed: 1.0,
+        progress: 0.0,
+        lastTs: 0,
+        hoverX: null,
+        pendingPngImg: null
+      };
+
+      let model = null;
+      const $ = (id) => document.getElementById(id);
+      const canvas = $("rf-canvas");
+      const ctx = canvas.getContext("2d");
+      const wrap = $("canvas-wrap");
+      const hoverTip = $("hover-tip");
+
+      function tr() {
+        return I18N[state.lang];
+      }
+
+      function applyLanguage() {
+        const t = tr();
+        document.documentElement.lang = state.lang;
+        $("ui-subtitle").textContent = t.subtitle;
+        $("tab-sim-btn").textContent = t.tabSim;
+        $("tab-guide-btn").textContent = t.tabGuide;
+        $("ui-drop-title").textContent = t.dropTitle;
+        $("btn-refresh-dem").textContent = t.btnRefreshDem;
+        $("ui-btn-file").textContent = t.btnFile;
+        $("ui-png-title").textContent = t.pngTitle;
+        $("ui-png-dist-lbl").textContent = t.pngDist;
+        $("ui-png-min-lbl").textContent = t.pngMin;
+        $("ui-png-max-lbl").textContent = t.pngMax;
+        $("btn-extract-png").textContent = t.btnExtractPng;
+        $("ui-rf-title").textContent = t.rfTitle;
+        $("btn-export-csv").textContent = t.btnCsv;
+        $("ui-selected-lbl").textContent = t.selected;
+        $("ui-sens-lbl").textContent = t.sens;
+        $("ui-tx-title").textContent = t.txTitle;
+        $("ui-rx-title").textContent = t.rxTitle;
+        $("ui-clutter-title").textContent = t.clutterTitle;
+        $("ui-ant-title").textContent = t.antTitle;
+        $("ui-urban-title").textContent = t.urbanTitle;
+        $("btn-play").textContent = state.playing ? t.pause : t.play;
+        $("btn-reset").textContent = t.reset;
+        $("lbl-m-fspl").textContent = t.mFspl;
+        $("lbl-m-bull").textContent = t.mBull;
+        $("lbl-m-ep").textContent = t.mEp;
+        $("lbl-m-total").textContent = t.mTotal;
+        $("lbl-m-rssi").textContent = t.mRssi;
+        $("lbl-m-margin").textContent = t.mMargin;
+        $("lbl-m-slope").textContent = t.mSlope;
+        $("lbl-m-tof").textContent = t.mTof;
+
+        if (!state.sourceText) {
+          $("data-source-label").textContent = t.readyDemo;
+        }
+        if ($("import-msg").dataset.custom !== "1") {
+          $("import-msg").textContent = t.defaultMsg;
+        }
+
+        document.querySelectorAll(".p-ant").forEach((b) => {
+          const info = t.ants[b.dataset.key];
+          if (info) {
+            b.textContent = info.short;
+            b.title = `${info.full} (${b.dataset.gain} dBi)`;
+          }
+        });
+        document.querySelectorAll(".p-urb").forEach((b) => {
+          const lbl = t.cities[b.dataset.city];
+          if (lbl) b.textContent = lbl;
+        });
+
+        // Guide tab
+        $("ui-g1-title").textContent = t.g1Title;
+        $("ui-g1-list").innerHTML = t.g1Items.map((s) => `<li>${s}</li>`).join("");
+        $("ui-g2-title").textContent = t.g2Title;
+        $("ui-g2-list").innerHTML = t.g2Items.map((s) => `<li>${s}</li>`).join("");
+        $("ui-g3-title").textContent = t.g3Title;
+        $("ui-g3-desc").innerHTML = t.g3Desc;
+
+        $("btn-lang").textContent = state.lang === "tr" ? "TR | EN" : "EN | TR";
+        if (model) {
+          updateUI();
+          draw();
+        }
+      }
+
+      $("btn-lang").addEventListener("click", () => {
+        state.lang = state.lang === "tr" ? "en" : "tr";
+        applyLanguage();
+      });
+
+      function setImportMsg(text, ok = true) {
+        const el = $("import-msg");
+        el.dataset.custom = "1";
+        el.textContent = text;
+        el.className = `text-[11px] font-mono ${ok ? "text-emerald-300" : "text-rose-400"}`;
+      }
+
+      // =========================================================================
+      // 3. SEKMELER
+      // =========================================================================
+      $("tab-sim-btn").addEventListener("click", () => {
+        $("tab-sim").classList.remove("hidden");
+        $("tab-sim").classList.add("flex");
+        $("tab-guide").classList.add("hidden");
+        $("tab-guide").classList.remove("flex");
+        $("tab-sim-btn").className = "px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition bg-cyan-600 text-white shadow cursor-pointer";
+        $("tab-guide-btn").className = "px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition text-slate-400 hover:text-white cursor-pointer";
+        resizeCanvas();
+        draw();
+      });
+
+      $("tab-guide-btn").addEventListener("click", () => {
+        $("tab-guide").classList.remove("hidden");
+        $("tab-guide").classList.add("flex");
+        $("tab-sim").classList.add("hidden");
+        $("tab-sim").classList.remove("flex");
+        $("tab-guide-btn").className = "px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition bg-cyan-600 text-white shadow cursor-pointer";
+        $("tab-sim-btn").className = "px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition text-slate-400 hover:text-white cursor-pointer";
+      });
+
+      // =========================================================================
+      // 4. FİZİK & MODEL HESABI
+      // =========================================================================
+      function haversineKm(lat1, lon1, lat2, lon2) {
+        const R = 6371.0;
+        const p1 = (lat1 * Math.PI) / 180;
+        const p2 = (lat2 * Math.PI) / 180;
+        const dp = ((lat2 - lat1) * Math.PI) / 180;
+        const dl = ((lon2 - lon1) * Math.PI) / 180;
+        const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+        return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function knifeEdgeJ(v) {
+        if (v <= -0.78) return 0.0;
+        const inner = Math.sqrt((v - 0.1) ** 2 + 1.0) + v - 0.1;
+        return Math.max(0.0, 6.9 + 20.0 * Math.log10(inner));
+      }
+
+      function computeModel() {
+        const prof = state.profile;
+        if (!prof || prof.length < 2) return;
+
+        const dKm = Math.max(0.05, prof[prof.length - 1][0]);
+        const dM = dKm * 1000.0;
+        const lambda = C_MPS / (state.freqMhz * 1e6);
+        const totalUs = (dM / C_MPS) * 1e6;
+        const fspl = 32.44 + 20.0 * Math.log10(state.freqMhz) + 20.0 * Math.log10(dKm);
+
+        const zTx = prof[0][1] + state.hTx;
+        const zRx = prof[prof.length - 1][1] + state.hRx;
+        const slopeDeg = Math.atan2(zRx - zTx, dM) * (180 / Math.PI);
+
+        const pts = prof.map(([km, srtm]) => {
+          const d = km * 1000.0;
+          const d2 = Math.max(0, dM - d);
+          const bulge = (d * d2) / (2.0 * R_EFF);
+          const taper = km <= dKm * 0.02 || km >= dKm * 0.98 ? 0 : 1;
+          const clut = state.clutter * taper;
+          const zTerrEff = srtm + bulge;
+          const zEff = zTerrEff + clut;
+          const los = zTx + (zRx - zTx) * (d / dM);
+          const r1 = d > 0 && d2 > 0 ? Math.sqrt((lambda * d * d2) / dM) : 0;
+          return {
+            km, d, srtm, bulge, clut, zTerrEff, zEff, los, r1,
+            clearance: los - zEff,
+            blockM: zEff - los
+          };
+        });
+
+        const vOf = (h, d1, d2) => h * Math.sqrt((2.0 * (d1 + d2)) / (lambda * d1 * d2));
+        const mid = pts.slice(1, -1).filter((p) => p.d > 0 && p.d < dM);
+        let vMax = -Infinity, sTx = -Infinity, sRx = -Infinity;
+        for (const p of mid) {
+          vMax = Math.max(vMax, vOf(p.zEff - p.los, p.d, dM - p.d));
+          sTx = Math.max(sTx, (p.zEff - zTx) / p.d);
+          sRx = Math.max(sRx, (p.zEff - zRx) / (dM - p.d));
+        }
+        // Bullington (ITU-R P.526 yapısı, düzeltme terimiyle)
+        let vB = vMax;
+        if (sTx > (zRx - zTx) / dM) {
+          const dB = (zRx - zTx + sRx * dM) / (sTx + sRx);
+          vB = vOf(zTx + sTx * dB - (zTx + (zRx - zTx) * dB / dM), dB, dM - dB);
+        }
+        const luc = knifeEdgeJ(vB);
+        const bullLoss = luc + (1 - Math.exp(-luc / 6)) * (10 + 0.02 * dKm);
+        // Epstein-Peterson: gergin ip yöntemiyle tüm sırtlar
+        const hull = [];
+        [{ d: 0, z: zTx }, ...mid.map((p) => ({ d: p.d, z: p.zEff })), { d: dM, z: zRx }].forEach((p) => {
+          while (hull.length > 1) {
+            const q = hull[hull.length - 2], r = hull[hull.length - 1];
+            if ((r.d - q.d) * (p.z - q.z) - (r.z - q.z) * (p.d - q.d) >= 0) hull.pop(); else break;
+          }
+          hull.push(p);
+        });
+        const nodes = [hull[0]];
+        hull.slice(1, -1).forEach((p) => {
+          const q = nodes[nodes.length - 1];
+          if (nodes.length > 1 && p.d - q.d < dM * 0.03) { if (p.z > q.z) nodes[nodes.length - 1] = p; } else nodes.push(p);
+        });
+        nodes.push(hull[hull.length - 1]);
+        let epLoss = nodes.length > 2 ? 0 : knifeEdgeJ(vMax);
+        for (let k = 1; k < nodes.length - 1; k++) {
+          const l = nodes[k - 1], c = nodes[k], n = nodes[k + 1], d1 = c.d - l.d, d2 = n.d - c.d;
+          epLoss += knifeEdgeJ(vOf(c.z - l.z - (n.z - l.z) * d1 / (d1 + d2), d1, d2));
+        }
+
+        const totalLoss = fspl + epLoss + state.urbanLoss;
+        const estRssi = state.txDbm + state.antGain - totalLoss;
+        const margin = estRssi - state.rxSensDbm;
+
+        const minElev = Math.min(...pts.map((p) => p.zTerrEff));
+        const maxElev = Math.max(zTx, zRx, ...pts.map((p) => p.zEff));
+        const minY = Math.floor((minElev - 15) / 10) * 10;
+        const maxY = Math.ceil((maxElev + 35) / 10) * 10;
+
+        model = {
+          dKm, dM, totalUs, fspl, bullLoss, epLoss, totalLoss,
+          estRssi, margin, slopeDeg, zTx, zRx, pts, minY, maxY
+        };
+        updateUI();
+      }
+
+      function updateUI() {
+        const m = model;
+        const t = tr();
+
+        let status = t.statusOk;
+        let pillCls = "font-mono text-xs sm:text-sm font-bold px-3.5 py-1.5 rounded-full border flex items-center gap-2 bg-emerald-500/15 border-emerald-500/50 text-emerald-400";
+        let dotCls = "w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]";
+        if (m.margin < 0) {
+          status = t.statusFail;
+          pillCls = "font-mono text-xs sm:text-sm font-bold px-3.5 py-1.5 rounded-full border flex items-center gap-2 bg-rose-500/15 border-rose-500/50 text-rose-400";
+          dotCls = "w-2.5 h-2.5 rounded-full bg-rose-400 shadow-[0_0_8px_#fb7185]";
+        } else if (m.margin < 10) {
+          status = t.statusEdge;
+          pillCls = "font-mono text-xs sm:text-sm font-bold px-3.5 py-1.5 rounded-full border flex items-center gap-2 bg-amber-500/15 border-amber-500/50 text-amber-300";
+          dotCls = "w-2.5 h-2.5 rounded-full bg-amber-300 shadow-[0_0_8px_#fcd34d]";
+        }
+
+        $("status-pill").className = pillCls;
+        $("status-dot").className = dotCls;
+        const marginLabel = state.lang === "tr" ? "Marj" : "Margin";
+        $("status-text").textContent = `${status} • ${m.estRssi.toFixed(1)} dBm (${marginLabel}: ${m.margin >= 0 ? "+" : ""}${m.margin.toFixed(1)} dB)`;
+
+        $("v-htx").textContent = `+${state.hTx.toFixed(1)} m`;
+        $("v-hrx").textContent = `+${state.hRx.toFixed(1)} m`;
+        $("v-clutter").textContent = `${state.clutter.toFixed(0)} m`;
+        $("v-ant").textContent = `+${state.antGain} dBi`;
+        const antInfo = t.ants[state.antKey] || { full: "Helical" };
+        $("v-ant-name").textContent = `${t.selected}: ${antInfo.full} (+${state.antGain} dBi)`;
+        $("v-urban").textContent = `${state.urbanLoss.toFixed(1)} dB`;
+
+        $("lbl-rf-name").textContent = state.rfName;
+        $("lbl-rf-tx").textContent = `+${state.txDbm} dBm`;
+        $("lbl-rf-sens").textContent = `${state.rxSensDbm} dBm`;
+
+        $("m-fspl").textContent = `${m.fspl.toFixed(1)} dB`;
+        $("m-bull").textContent = `${m.bullLoss.toFixed(1)} dB`;
+        $("m-ep").textContent = `${m.epLoss.toFixed(1)} dB`;
+        $("m-total").textContent = `${m.totalLoss.toFixed(1)} dB`;
+
+        const colorCls = m.margin >= 10 ? "text-emerald-400" : m.margin >= 0 ? "text-amber-300" : "text-rose-400";
+        $("m-rssi").textContent = `${m.estRssi.toFixed(1)} dBm`;
+        $("m-rssi").className = `font-mono text-lg font-bold mt-0.5 ${colorCls}`;
+        $("m-margin").textContent = `${m.margin >= 0 ? "+" : ""}${m.margin.toFixed(1)} dB`;
+        $("m-margin").className = `font-mono text-lg font-bold mt-0.5 ${colorCls}`;
+        $("m-slope").textContent = `${m.slopeDeg >= 0 ? "+" : ""}${m.slopeDeg.toFixed(3)}°`;
+        $("m-tof").textContent = `${m.totalUs.toFixed(2)} µs`;
+      }
+
+      // =========================================================================
+      // 5. INTERPOLATION & CLEAN CANVAS RENDERING
+      // =========================================================================
+      function sampleAtKm(km) {
+        const pts = model.pts;
+        const c = Math.max(0, Math.min(model.dKm, km));
+        let lo = 0;
+        let hi = pts.length - 1;
+        while (lo < hi - 1) {
+          const mid = (lo + hi) >> 1;
+          if (pts[mid].km <= c) lo = mid;
+          else hi = mid;
+        }
+        const a = pts[lo];
+        const b = pts[hi];
+        const f = b.km > a.km ? (c - a.km) / (b.km - a.km) : 0;
+        const lerp = (u, v) => u + (v - u) * f;
+        return {
+          km: c,
+          srtm: lerp(a.srtm, b.srtm),
+          zEff: lerp(a.zEff, b.zEff),
+          los: lerp(a.los, b.los),
+          clearance: lerp(a.clearance, b.clearance),
+          tUs: ((c * 1000) / C_MPS) * 1e6
+        };
+      }
+
+      let cssW = 900;
+      let cssH = 420;
+      const PAD = { left: 56, right: 26, top: 26, bottom: 48 };
+
+      function resizeCanvas() {
+        const r = wrap.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        cssW = Math.max(300, r.width);
+        cssH = Math.max(260, r.height);
+        canvas.width = Math.round(cssW * dpr);
+        canvas.height = Math.round(cssH * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function draw() {
+        if (!model) { ctx.fillStyle = "#070b14"; ctx.fillRect(0, 0, cssW, cssH); ctx.fillStyle = "#94a3b8"; ctx.textAlign = "center"; ctx.font = "13px monospace"; ctx.fillText(tr().readyDemo, cssW / 2, cssH / 2); return; }
+        const m = model;
+        const t = tr();
+        const plotW = cssW - PAD.left - PAD.right;
+        const plotH = cssH - PAD.top - PAD.bottom;
+        const xOf = (km) => PAD.left + (km / m.dKm) * plotW;
+        const yOf = (alt) => PAD.top + ((m.maxY - alt) / (m.maxY - m.minY)) * plotH;
+
+        ctx.fillStyle = "#070b14";
+        ctx.fillRect(0, 0, cssW, cssH);
+
+        // Grid
+        ctx.strokeStyle = "rgba(51,65,85,0.45)";
+        ctx.lineWidth = 1;
+        ctx.font = "11px JetBrains Mono, Consolas, monospace";
+        const yStep = Math.max(10, Math.round((m.maxY - m.minY) / 6 / 10) * 10);
+        for (let yv = m.minY; yv <= m.maxY; yv += yStep) {
+          const y = yOf(yv);
+          ctx.beginPath();
+          ctx.moveTo(PAD.left, y);
+          ctx.lineTo(PAD.left + plotW, y);
+          ctx.stroke();
+          ctx.fillStyle = "#94a3b8";
+          ctx.textAlign = "right";
+          ctx.fillText(`${yv}m`, PAD.left - 8, y + 4);
+        }
+
+        const xTicks = 7;
+        for (let i = 0; i <= xTicks; i++) {
+          const km = (m.dKm * i) / xTicks;
+          const x = xOf(km);
+          ctx.beginPath();
+          ctx.moveTo(x, PAD.top);
+          ctx.lineTo(x, PAD.top + plotH);
+          ctx.stroke();
+          ctx.fillStyle = "#cbd5e1";
+          ctx.textAlign = "center";
+          ctx.fillText(`${km.toFixed(1)} km`, x, PAD.top + plotH + 16);
+          ctx.fillStyle = "#22d3ee";
+          ctx.fillText(`${(((km * 1000) / C_MPS) * 1e6).toFixed(1)} µs`, x, PAD.top + plotH + 31);
+        }
+
+        // 1st Fresnel Zone Envelope
+        ctx.save();
+        ctx.beginPath();
+        m.pts.forEach((p, i) =>
+          i === 0 ? ctx.moveTo(xOf(p.km), yOf(p.los + p.r1)) : ctx.lineTo(xOf(p.km), yOf(p.los + p.r1))
+        );
+        for (let i = m.pts.length - 1; i >= 0; i--) {
+          ctx.lineTo(xOf(m.pts[i].km), yOf(m.pts[i].los - m.pts[i].r1));
+        }
+        ctx.closePath();
+        ctx.fillStyle = "rgba(34, 211, 238, 0.11)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(34, 211, 238, 0.45)";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.restore();
+
+        // Building / Clutter Blocks
+        if (state.clutter > 0) {
+          ctx.fillStyle = "rgba(148, 163, 184, 0.34)";
+          for (let i = 0; i < m.pts.length - 1; i++) {
+            const p = m.pts[i];
+            if (p.clut <= 0) continue;
+            const x1 = xOf(p.km);
+            const x2 = xOf(m.pts[i + 1].km);
+            ctx.fillRect(x1, yOf(p.zEff), Math.max(2, x2 - x1 - 0.5), yOf(p.zTerrEff) - yOf(p.zEff));
+          }
+        }
+
+        // Terrain (k=4/3)
+        const grad = ctx.createLinearGradient(0, yOf(m.maxY), 0, PAD.top + plotH);
+        grad.addColorStop(0, "rgba(16, 185, 129, 0.42)");
+        grad.addColorStop(1, "rgba(15, 23, 42, 0.96)");
+        ctx.beginPath();
+        ctx.moveTo(xOf(0), PAD.top + plotH);
+        m.pts.forEach((p) => ctx.lineTo(xOf(p.km), yOf(p.zTerrEff)));
+        ctx.lineTo(xOf(m.dKm), PAD.top + plotH);
+        ctx.closePath();
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        ctx.beginPath();
+        m.pts.forEach((p, i) =>
+          i === 0 ? ctx.moveTo(xOf(p.km), yOf(p.zTerrEff)) : ctx.lineTo(xOf(p.km), yOf(p.zTerrEff))
+        );
+        ctx.strokeStyle = "#34d399";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // LoS Line (green when clear, red when blocked)
+        for (let i = 0; i < m.pts.length - 1; i++) {
+          const a = m.pts[i];
+          const b = m.pts[i + 1];
+          const hit = a.blockM > 0 || b.blockM > 0;
+          ctx.beginPath();
+          ctx.moveTo(xOf(a.km), yOf(a.los));
+          ctx.lineTo(xOf(b.km), yOf(b.los));
+          ctx.strokeStyle = hit ? "#f43f5e" : "#34d399";
+          ctx.lineWidth = hit ? 2.6 : 2;
+          ctx.stroke();
+        }
+
+        // TX / RX Towers & Labels
+        const txX = xOf(0);
+        const txY = yOf(m.zTx);
+        const rxX = xOf(m.dKm);
+        const rxY = yOf(m.zRx);
+        ctx.strokeStyle = "#e2e8f0";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(txX, yOf(m.pts[0].srtm));
+        ctx.lineTo(txX, txY);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(rxX, yOf(m.pts[m.pts.length - 1].srtm));
+        ctx.lineTo(rxX, rxY);
+        ctx.stroke();
+
+        ctx.fillStyle = "#38bdf8";
+        ctx.beginPath();
+        ctx.arc(txX, txY, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(rxX, rxY, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.font = "bold 11px JetBrains Mono, Consolas, monospace";
+        ctx.fillStyle = "#e2e8f0";
+        ctx.textAlign = "left";
+        ctx.fillText(`${state.txLabel} (${m.zTx.toFixed(1)}m)`, txX + 8, Math.max(PAD.top + 14, txY - 7));
+        ctx.textAlign = "right";
+        ctx.fillText(`${state.rxLabel} (${m.zRx.toFixed(1)}m)`, rxX - 8, Math.max(PAD.top + 14, rxY - 7));
+
+        // Animated RF Wave Pulse
+        const curKm = state.progress * m.dKm;
+        const cur = sampleAtKm(curKm);
+        const wx = xOf(curKm);
+        const wy = yOf(cur.los);
+        const isHit = cur.clearance < 0;
+
+        ctx.save();
+        ctx.beginPath();
+        const tailPx = Math.min(130, plotW * 0.2);
+        for (let i = 0; i <= 48; i++) {
+          const f = i / 48;
+          const px = wx - f * tailPx;
+          if (px < PAD.left) continue;
+          const kAt = ((px - PAD.left) / plotW) * m.dKm;
+          const py = yOf(sampleAtKm(kAt).los) + Math.sin(f * 26 - state.progress * 55) * 9 * Math.sin(f * Math.PI);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.strokeStyle = isHit ? "#f43f5e" : "#fb923c";
+        ctx.lineWidth = 2.1;
+        ctx.stroke();
+
+        const glow = ctx.createRadialGradient(wx, wy, 2, wx, wy, 18);
+        glow.addColorStop(0, "#ffffff");
+        glow.addColorStop(0.4, isHit ? "rgba(244,63,94,0.9)" : "rgba(251,146,60,0.85)");
+        glow.addColorStop(1, "rgba(251,146,60,0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(wx, wy, 18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Floating HUD Info Box (Top-Center to avoid both TX & RX labels)
+        const boxW = 248;
+        const boxH = 88;
+        const boxX = PAD.left + Math.max(8, (plotW - boxW) / 2);
+        const boxY = PAD.top + 8;
+        ctx.save();
+        ctx.fillStyle = "rgba(11,17,32,0.9)";
+        ctx.strokeStyle = isHit ? "rgba(244,63,94,0.75)" : "rgba(34,211,238,0.55)";
+        ctx.lineWidth = 1.2;
+        if (ctx.roundRect) {
+          ctx.beginPath();
+          ctx.roundRect(boxX, boxY, boxW, boxH, 7);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.fillRect(boxX, boxY, boxW, boxH);
+          ctx.strokeRect(boxX, boxY, boxW, boxH);
+        }
+        ctx.font = "bold 11px JetBrains Mono, Consolas, monospace";
+        ctx.fillStyle = isHit ? "#f43f5e" : "#34d399";
+        ctx.textAlign = "left";
+        ctx.fillText(isHit ? t.hudHit : t.hudClear, boxX + 10, boxY + 18);
+        ctx.font = "10.5px JetBrains Mono, Consolas, monospace";
+        ctx.fillStyle = "#cbd5e1";
+        ctx.fillText(`${t.hudDist}: ${curKm.toFixed(2)} km | ${cur.tUs.toFixed(2)} µs`, boxX + 10, boxY + 38);
+        ctx.fillText(`${t.hudGround}: ${cur.srtm.toFixed(1)} m | ${t.hudEff}: ${cur.zEff.toFixed(1)} m`, boxX + 10, boxY + 56);
+        ctx.fillText(`${t.hudClr}: ${cur.clearance >= 0 ? "+" : ""}${cur.clearance.toFixed(1)} m`, boxX + 10, boxY + 74);
+        ctx.restore();
+
+        // Hover crosshair
+        if (state.hoverX !== null && state.hoverX >= PAD.left && state.hoverX <= PAD.left + plotW) {
+          ctx.save();
+          ctx.strokeStyle = "rgba(56,189,248,0.6)";
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.moveTo(state.hoverX, PAD.top);
+          ctx.lineTo(state.hoverX, PAD.top + plotH);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        $("sl-scrub").value = Math.round(state.progress * 1000);
+        $("lbl-scrub").textContent = `${cur.tUs.toFixed(2)} µs | ${curKm.toFixed(2)} km`;
+      }
+
+      function animate(ts) {
+        if (!state.lastTs) state.lastTs = ts;
+        const dt = Math.min(0.05, (ts - state.lastTs) / 1000.0);
+        state.lastTs = ts;
+        if (state.playing && model) {
+          state.progress += dt * 0.2 * state.speed;
+          if (state.progress >= 1.0) state.progress = 0.0;
+        }
+        draw();
+        requestAnimationFrame(animate);
+      }
+
+      // =========================================================================
+      // 6. OPEN-METEO API & FILE IMPORT (.KML / .CSV / .PNG)
+      // =========================================================================
+      async function fetchOpenMeteo(lat1, lon1, lat2, lon2, labelText, fallbackElev1, fallbackElev2) {
+        const dKm = Math.max(0.05, haversineKm(lat1, lon1, lat2, lon2));
+        const N = 100;
+        const lats = [];
+        const lons = [];
+        for (let i = 0; i < N; i++) {
+          lats.push((lat1 + ((lat2 - lat1) * i) / (N - 1)).toFixed(5));
+          lons.push((lon1 + ((lon2 - lon1) * i) / (N - 1)).toFixed(5));
+        }
+        try {
+          const url = `https://api.open-meteo.com/v1/elevation?latitude=${lats.join(",")}&longitude=${lons.join(",")}`;
+          const res = await fetch(url);
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const data = await res.json();
+          const elevs = data.elevation;
+          if (!Array.isArray(elevs) || elevs.length < 2) throw new Error("Invalid API response");
+          state.profile = elevs.map((e, i) => [+((dKm * i) / (N - 1)).toFixed(3), +Number(e).toFixed(1)]);
+          state.sourceText = `${labelText} (${dKm.toFixed(2)} km, Open-Meteo DEM)`;
+          $("data-source-label").textContent = state.sourceText;
+          computeModel();
+          setImportMsg(
+            state.lang === "tr"
+              ? `Başarılı: ${labelText} için 100 gerçek rakım noktası yüklendi.`
+              : `Success: Loaded 100 real elevation points for ${labelText}.`,
+            true
+          );
+        } catch (err) {
+          setImportMsg(state.lang === "tr" ? "Arazi yüksekliği alınamadı, hesap yapılmadı. İnterneti kontrol edip tekrar dene veya CSV yükle." : "Could not fetch elevation, nothing was calculated. Check your connection or load a CSV.", false);
+          state.profile = null; model = null; $("data-source-label").textContent = tr().readyDemo; draw();
+        }
+      }
+
+      async function handleFile(file) {
+        if (!file) return;
+        const name = file.name.toLowerCase();
+        $("png-panel").classList.add("hidden");
+
+        if (name.endsWith(".kml") || name.endsWith(".txt")) {
+          const txt = await file.text();
+          const m = txt.match(/<coordinates>([\s\S]*?)<\/coordinates>/i);
+          if (!m) {
+            setImportMsg(
+              state.lang === "tr" ? "KML içinde <coordinates> etiketi bulunamadı." : "No <coordinates> tag found in KML.",
+              false
+            );
+            return;
+          }
+          const coords = m[1]
+            .trim()
+            .split(/\s+/)
+            .map((s) => s.split(",").map(Number))
+            .filter((c) => c.length >= 2 && !isNaN(c[0]) && !isNaN(c[1]));
+          if (coords.length < 2) {
+            setImportMsg(
+              state.lang === "tr" ? "KML'de en az 2 geçerli koordinat gerekli." : "At least 2 valid coordinates required in KML.",
+              false
+            );
+            return;
+          }
+          const [lon1, lat1, z1 = 100] = coords[0];
+          const [lon2, lat2, z2 = 100] = coords[coords.length - 1];
+          const dKm = haversineKm(lat1, lon1, lat2, lon2);
+          setImportMsg(
+            state.lang === "tr"
+              ? `KML okundu (${dKm.toFixed(2)} km). Open-Meteo API'den 100 nokta çekiliyor...`
+              : `KML read (${dKm.toFixed(2)} km). Fetching 100 points from Open-Meteo API...`,
+            true
+          );
+          state.txLabel = "TX";
+          state.rxLabel = "RX";
+          await fetchOpenMeteo(lat1, lon1, lat2, lon2, file.name, z1, z2);
+        } else if (name.endsWith(".csv")) {
+          const txt = await file.text();
+          const lines = txt.trim().split(/\r?\n/);
+          const out = [];
+          for (const line of lines) {
+            const cols = line.split(/[;,]/).map((s) => s.trim());
+            if (cols.length < 2) continue;
+            const km = parseFloat(cols[0]);
+            const elev = cols.length >= 4 ? parseFloat(cols[3]) : parseFloat(cols[1]);
+            if (!isNaN(km) && !isNaN(elev)) out.push([km, elev]);
+          }
+          if (out.length < 3) {
+            setImportMsg(
+              state.lang === "tr" ? "CSV içinde yeterli sayısal satır bulunamadı." : "Not enough numeric rows found in CSV.",
+              false
+            );
+            return;
+          }
+          state.profile = out;
+          state.txLabel = "TX";
+          state.rxLabel = "RX";
+          state.sourceText = `${file.name} (${out.length} pts, CSV)`;
+          $("data-source-label").textContent = state.sourceText;
+          computeModel();
+          setImportMsg(
+            state.lang === "tr"
+              ? `Başarılı: ${file.name} yüklendi (${out.length} nokta).`
+              : `Success: Loaded ${file.name} (${out.length} points).`,
+            true
+          );
+        } else if (name.endsWith(".png")) {
+          const img = new Image();
+          img.onload = () => { state.pendingPngImg = img; readImage(img); };
+          img.onerror = () =>
+            setImportMsg(state.lang === "tr" ? "PNG görüntüsü okunamadı." : "Failed to load PNG image.", false);
+          img.src = URL.createObjectURL(file);
+        } else {
+          setImportMsg(
+            state.lang === "tr"
+              ? "Desteklenmeyen dosya türü (.kml, .csv veya .png kullanın)."
+              : "Unsupported file type (use .kml, .csv, or .png).",
+            false
+          );
+        }
+      }
+
+      let trace = null;
+      // Doğrusal eksen uydurma: etiketlerin en çoğunu açıklayan çizgi
+      function fit(pts) {
+        let best = null;
+        for (const p of pts) for (const q of pts) {
+          if (q.p - p.p < 15) continue;
+          const a = (q.v - p.v) / (q.p - p.p), b = p.v - a * p.p;
+          const inl = pts.filter(r => Math.abs((r.v - b) / a - r.p) < 5);
+          const n = new Set(inl.map(r => r.v)).size;
+          if (n >= 3 && (!best || n > best.n)) best = {a, b, n};
+        }
+        return best;
+      }
+      async function ocr() {
+        const img = state.pendingPngImg;
+        if (!window.Tesseract) throw Error("yazı okuyucu yüklenemedi");
+        const k = Math.min(3, Math.max(1, 2400 / img.width)), c = document.createElement("canvas");
+        c.width = img.width * k; c.height = img.height * k; c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        const w = await Tesseract.createWorker("eng");
+        await w.setParameters({tessedit_pageseg_mode: "11"});
+        const {data} = await w.recognize(c); await w.terminate();
+        const nums = [];
+        for (const word of data.words) {
+          const m = word.text.replace(",", ".").match(/^(-?\d+(?:\.\d+)?)(m|km|ft|mi)?$/i);
+          if (m) nums.push({v: +m[1], x: (word.bbox.x0+word.bbox.x1)/2/k, y: (word.bbox.y0+word.bbox.y1)/2/k});
+        }
+        const axis = (same, pos, sign) => {
+          let best = null;
+          for (const n of nums) {
+            const f = fit(nums.filter(r => Math.abs(r[same]-n[same]) < (same === "y" ? 8 : 25)).map(r => ({p: r[pos], v: r.v})));
+            if (f && f.a*sign > 0 && (!best || f.n > best.n)) best = f;
+          }
+          return best;
+        };
+        return {x: axis("y", "x", 1), y: axis("x", "y", -1), text: data.text};
+      }
+      // Arazi: en çok sütunu ve pikseli kaplayan belirgin renk; her sütunda en üst piksel
+      function findTerrain(pick) {
+        const img = state.pendingPngImg;
+        const W = img.width, H = img.height, c = document.createElement("canvas"); c.width = W; c.height = H;
+        const g = c.getContext("2d", {willReadFrequently: true}); g.drawImage(img, 0, 0);
+        const d = g.getImageData(0, 0, W, H).data;
+        let col = pick && g.getImageData(pick[0], pick[1], 1, 1).data;
+        if (!col) {
+          const bins = new Map(), bg = [d[0], d[1], d[2]];
+          for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+            const o = (y*W+x)*4, r = d[o], gg = d[o+1], b = d[o+2];
+            const sat = Math.max(r,gg,b) - Math.min(r,gg,b);
+            if (Math.hypot(r-bg[0], gg-bg[1], b-bg[2]) < 50 || (sat < 30 && r > 90)) continue;
+            const key = (r>>5)*64 + (gg>>5)*8 + (b>>5);
+            let e = bins.get(key); if (!e) bins.set(key, e = {n:0, cols:new Set(), c:[r,gg,b]});
+            e.n++; e.cols.add(x);
+          }
+          const list = [...bins.values()].filter(e => e.cols.size > W*0.4).sort((a,b) => b.n - a.n);
+          if (!list.length) return null;
+          col = list[0].c;
+        }
+        const hit = (x,y) => { const o = (y*W+x)*4; return Math.hypot(d[o]-col[0], d[o+1]-col[1], d[o+2]-col[2]) < 45; };
+        const line = new Uint8Array(H);
+        for (let y = 0; y < H; y++) { let n = 0; for (let x = 0; x < W; x++) if (hit(x,y)) n++; let below = 0; if (y+4 < H) for (let x = 0; x < W; x++) if (hit(x,y+4)) below++; if (n > W*0.6 && below < W*0.1) line[y] = 1; }
+        const out = [];
+        for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) if (!line[y] && hit(x,y)) { out.push([x,y]); break; }
+        return out.length > W*0.3 ? out : null;
+      }
+      const say = (tr_, en, ok) => setImportMsg(state.lang === "tr" ? tr_ : en, ok);
+      function preview() {
+        const img = state.pendingPngImg, c = $("png-preview"), g = c.getContext("2d");
+        c.width = img.width; c.height = img.height; g.drawImage(img, 0, 0);
+        g.fillStyle = "#f0f"; (trace || []).forEach(([x, y]) => g.fillRect(x - 1, y - 1, 3, 3));
+      }
+      function applyImage() {
+        const D = parseFloat($("png-dist").value), lo = parseFloat($("png-min").value), hi = parseFloat($("png-max").value);
+        if (!trace || !(D > 0 && hi > lo)) return say("Okunamayan değerleri yazıp Uygula'ya bas.", "Fill in the missing values and press Apply.", false);
+        const ys = trace.map((p) => p[1]), top = Math.min(...ys), bot = Math.max(...ys), x0 = trace[0][0], w = trace[trace.length - 1][0] - x0;
+        state.profile = trace.map(([x, y]) => [D * (x - x0) / w, bot === top ? lo : hi - ((y - top) / (bot - top)) * (hi - lo)]);
+        state.txLabel = "TX"; state.rxLabel = "RX";
+        state.sourceText = `PNG (${D.toFixed(2)} km, ${lo}–${hi} m)`;
+        $("data-source-label").textContent = state.sourceText;
+        computeModel();
+        say("Profil yüklendi. Okunan değerleri grafikle karşılaştır.", "Profile loaded. Check the values against your graph.", true);
+      }
+      async function readImage() {
+        $("png-panel").classList.remove("hidden");
+        ["png-dist", "png-min", "png-max"].forEach((i) => ($(i).value = ""));
+        state.profile = null; model = null; draw();
+        trace = findTerrain(); preview();
+        say("Görüntüdeki sayılar okunuyor…", "Reading the numbers in the image…", true);
+        let o = {}; try { o = await ocr(); } catch (e) { console.warn(e); }
+        if (!trace) return say("Arazi bulunamadı, görüntüde araziye tıkla.", "Terrain not found, click on it in the image.", false);
+        const x0 = trace[0][0], x1 = trace[trace.length - 1][0], ys = trace.map((p) => p[1]);
+        const text = o.text || "", ft = /\bft\b|feet|\d ?ft/i.test(text) ? 0.3048 : 1, mi = /\bmi\b|miles|\d ?mi\b/i.test(text) ? 1.609344 : 1;
+        const title = text.match(/(\d+(?:[.,]\d+)?)\s*km\b/gi);
+        const D = o.x ? o.x.a * (x1 - x0) * mi : title ? Math.max(...title.map((t) => parseFloat(t.replace(",", ".")))) : 0;
+        if (D) $("png-dist").value = D.toFixed(3);
+        if (o.y) { $("png-min").value = ((o.y.a * Math.max(...ys) + o.y.b) * ft).toFixed(1); $("png-max").value = ((o.y.a * Math.min(...ys) + o.y.b) * ft).toFixed(1); }
+        applyImage();
+      }
+      $("btn-extract-png").addEventListener("click", applyImage);
+      $("png-preview").addEventListener("click", (e) => {
+        const c = $("png-preview"), r = c.getBoundingClientRect();
+        trace = findTerrain([Math.floor((e.clientX - r.left) * c.width / r.width), Math.floor((e.clientY - r.top) * c.height / r.height)]);
+        preview(); applyImage();
+      });
+
+      $("btn-export-csv").addEventListener("click", () => {
+        let csv = "km,elev_m\n";
+        (state.profile || []).forEach(([k, e]) => {
+          csv += `${k},${e}\n`;
+        });
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "rf_pathlab_profil.csv";
+        a.click();
+      });
+
+      // Drag & Drop & File Input
+      const dz = $("drop-zone");
+      dz.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        dz.classList.add("drop-active");
+      });
+      dz.addEventListener("dragleave", () => dz.classList.remove("drop-active"));
+      dz.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dz.classList.remove("drop-active");
+        if (e.dataTransfer && e.dataTransfer.files.length > 0) {
+          handleFile(e.dataTransfer.files[0]);
+        }
+      });
+      $("file-input").addEventListener("change", (e) => {
+        if (e.target.files && e.target.files.length > 0) {
+          handleFile(e.target.files[0]);
+        }
+      });
+
+      // =========================================================================
+      // 7. KONTROLLER & PRESET BUTONLARI
+      // =========================================================================
+      function setActive(selector, activeEl) {
+        document.querySelectorAll(selector).forEach((b) => {
+          b.classList.remove("bg-cyan-500/20", "border-cyan-400", "text-cyan-200");
+          b.classList.add("bg-[#162033]", "border-[#263449]", "text-slate-400");
+        });
+        if (activeEl) {
+          activeEl.classList.remove("bg-[#162033]", "border-[#263449]", "text-slate-400");
+          activeEl.classList.add("bg-cyan-500/20", "border-cyan-400", "text-cyan-200");
+        }
+      }
+
+      document.querySelectorAll(".rf-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.freqMhz = parseFloat(btn.dataset.freq);
+          state.txDbm = parseFloat(btn.dataset.tx);
+          state.rxSensDbm = parseFloat(btn.dataset.sens);
+          state.rfName = btn.dataset.name;
+          document.querySelectorAll(".rf-btn").forEach((b) => {
+            b.className = "rf-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold border transition bg-[#0f172a] border-[#263449] text-slate-400 hover:text-white cursor-pointer";
+          });
+          btn.className = "rf-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold border transition bg-cyan-500/20 border-cyan-400 text-cyan-200 cursor-pointer";
+          computeModel();
+        });
+      });
+
+      $("sl-htx").addEventListener("input", (e) => {
+        state.hTx = parseFloat(e.target.value);
+        setActive(".p-tx", null);
+        computeModel();
+      });
+      document.querySelectorAll(".p-tx").forEach((b) =>
+        b.addEventListener("click", () => {
+          state.hTx = parseFloat(b.dataset.val);
+          $("sl-htx").value = state.hTx;
+          setActive(".p-tx", b);
+          computeModel();
+        })
+      );
+
+      $("sl-hrx").addEventListener("input", (e) => {
+        state.hRx = parseFloat(e.target.value);
+        setActive(".p-rx", null);
+        computeModel();
+      });
+      document.querySelectorAll(".p-rx").forEach((b) =>
+        b.addEventListener("click", () => {
+          state.hRx = parseFloat(b.dataset.val);
+          $("sl-hrx").value = state.hRx;
+          setActive(".p-rx", b);
+          computeModel();
+        })
+      );
+
+      $("sl-clutter").addEventListener("input", (e) => {
+        state.clutter = parseFloat(e.target.value);
+        setActive(".p-cl", null);
+        computeModel();
+      });
+      document.querySelectorAll(".p-cl").forEach((b) =>
+        b.addEventListener("click", () => {
+          state.clutter = parseFloat(b.dataset.val);
+          $("sl-clutter").value = state.clutter;
+          setActive(".p-cl", b);
+          computeModel();
+        })
+      );
+
+      document.querySelectorAll(".p-ant").forEach((b) =>
+        b.addEventListener("click", () => {
+          state.antGain = parseFloat(b.dataset.gain);
+          state.antKey = b.dataset.key;
+          setActive(".p-ant", b);
+          computeModel();
+        })
+      );
+
+      $("sl-urban").addEventListener("input", (e) => {
+        state.urbanLoss = parseFloat(e.target.value);
+        setActive(".p-urb", null);
+        computeModel();
+      });
+      document.querySelectorAll(".p-urb").forEach((b) =>
+        b.addEventListener("click", () => {
+          state.urbanLoss = parseFloat(b.dataset.val);
+          $("sl-urban").value = state.urbanLoss;
+          setActive(".p-urb", b);
+          computeModel();
+        })
+      );
+
+      $("btn-play").addEventListener("click", () => {
+        state.playing = !state.playing;
+        $("btn-play").textContent = state.playing ? tr().pause : tr().play;
+      });
+      $("btn-reset").addEventListener("click", () => {
+        state.progress = 0;
+      });
+      document.querySelectorAll(".sp-btn").forEach((b) =>
+        b.addEventListener("click", () => {
+          state.speed = parseFloat(b.dataset.sp);
+          setActive(".sp-btn", b);
+        })
+      );
+      $("sl-scrub").addEventListener("input", (e) => {
+        state.progress = parseFloat(e.target.value) / 1000.0;
+      });
+
+      // Hover Tooltip
+      wrap.addEventListener("mousemove", (e) => {
+        if (!model) return;
+        const r = wrap.getBoundingClientRect();
+        const mx = e.clientX - r.left;
+        const my = e.clientY - r.top;
+        const plotW = cssW - PAD.left - PAD.right;
+        if (mx < PAD.left || mx > PAD.left + plotW) {
+          state.hoverX = null;
+          hoverTip.classList.add("hidden");
+          return;
+        }
+        state.hoverX = mx;
+        const km = ((mx - PAD.left) / plotW) * model.dKm;
+        const s = sampleAtKm(km);
+        const t = tr();
+        hoverTip.innerHTML = `
+          <div>${t.tipDist}: <span class="text-cyan-300">${s.km.toFixed(2)} km</span></div>
+          <div>${t.tipDelay}: <span class="text-cyan-300">${s.tUs.toFixed(2)} µs</span></div>
+          <div>${t.tipGround}: <span class="text-white">${s.srtm.toFixed(1)} m</span></div>
+          <div>${t.tipEff}: <span class="text-amber-200">${s.zEff.toFixed(1)} m</span></div>
+          <div>${t.tipLos}: <span class="text-blue-300">${s.los.toFixed(1)} m</span></div>
+          <div>${t.tipClr}: <span class="${s.clearance >= 0 ? "text-emerald-400" : "text-rose-400"} font-bold">${s.clearance >= 0 ? "+" : ""}${s.clearance.toFixed(1)} m</span></div>
+        `;
+        hoverTip.style.left = `${mx + 14 + 220 > cssW ? mx - 224 : mx + 14}px`;
+        hoverTip.style.top = `${Math.max(8, Math.min(cssH - 135, my - 16))}px`;
+        hoverTip.classList.remove("hidden");
+      });
+      wrap.addEventListener("mouseleave", () => {
+        state.hoverX = null;
+        hoverTip.classList.add("hidden");
+      });
+
+      window.addEventListener("resize", () => {
+        resizeCanvas();
+        draw();
+      });
+
+      // Initialize
+      [[".p-cl", "0"], [".p-urb", "0"]].forEach(([q, v]) => { const b = document.querySelector(`${q}[data-val="${v}"]`); if (b) setActive(q, b); });
+      applyLanguage();
+      resizeCanvas();
+      computeModel();
+      requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>
